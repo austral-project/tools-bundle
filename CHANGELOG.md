@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **BREAKING** Every PHP file is in strict mode (`declare(strict_types=1)`): a scalar of the wrong type given to a method of the bundle (an `int` for a `string`, a numeric string for an `int`…) throws a `TypeError` instead of being converted
 - Support for **Symfony 7.4 LTS** (PHP **≥ 8.4**).
 - CI matrix for PHP 8.4/8.5 + PHPUnit Bridge.
 - Base unit tests and quality tooling (PHPStan, Rector).
