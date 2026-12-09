@@ -532,4 +532,26 @@ class AustralToolsTest extends TestCase
     $this->assertGreaterThanOrEqual(0, $num);
     unset($junk);
   }
+
+  /**
+   * testSlugger
+   * The string is given to the slugger as a string (strict_types: AsciiSlugger::slug() refuses a UnicodeString).
+   *
+   * @return void
+   */
+  public function testSlugger(): void
+  {
+    $this->assertSame('hello-world', AustralTools::slugger('Hello World'));
+    $this->assertSame('page-sous-page-ete', AustralTools::slugger('Page/Sous Page Été'));
+  }
+
+  /**
+   * testSluggerWithSlash
+   *
+   * @return void
+   */
+  public function testSluggerWithSlash(): void
+  {
+    $this->assertSame('page/sous-page-ete', AustralTools::slugger('Page/Sous Page Été', true));
+  }
 }

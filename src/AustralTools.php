@@ -418,13 +418,13 @@ class AustralTools
       $slugFinalArray = [];
       foreach ($strings as $string)
       {
-        $slugFinalArray[] = $slugger->slug($usedStrip ? self::strip($string) : u($string)->snake())->lower()->toString();
+        $slugFinalArray[] = $slugger->slug($usedStrip ? self::strip($string) : u($string)->snake()->toString())->lower()->toString();
       }
       $slugFinal = implode('/', $slugFinalArray);
     }
     else
     {
-      $slugFinal = $slugger->slug($usedStrip ? self::strip($string) : u($string)->snake())->lower()->toString();
+      $slugFinal = $slugger->slug($usedStrip ? self::strip($string) : u($string)->snake()->toString())->lower()->toString();
     }
 
     return $slugFinal;
