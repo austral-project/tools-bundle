@@ -1,0 +1,20 @@
+{
+  "symbol-whitelist": [
+    "Symfony\\Component\\Messenger\\Event\\WorkerRunningEvent",
+    "Symfony\\Component\\Messenger\\Event\\WorkerStartedEvent",
+    "Symfony\\Component\\Messenger\\Event\\WorkerStoppedEvent"
+  ],
+  "php-core-extensions": [
+    "Core",
+    "date",
+    "json",
+    "hash",
+    "pcre",
+    "Phar",
+    "Reflection",
+    "SPL",
+    "random",
+    "standard"
+  ],
+  "scan-files": []
+}

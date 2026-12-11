@@ -1,0 +1,12 @@
+# Services of the bridge with symfony/messenger, loaded only when symfony/messenger is installed (AustralToolsExtension).
+services:
+
+  ##### Heartbeat of the worker messenger:consume
+  Austral\ToolsBundle\Bridge\Messenger\WorkerHeartbeatListener:
+    arguments:
+      $statusChecker:     '@Austral\ToolsBundle\Services\ServicesStatusChecker'
+      $clock:             '@?clock'
+    tags:
+      - { name: kernel.event_listener, event: Symfony\Component\Messenger\Event\WorkerStartedEvent, method: onWorkerStarted }
+      - { name: kernel.event_listener, event: Symfony\Component\Messenger\Event\WorkerRunningEvent, method: onWorkerRunning }
+      - { name: kernel.event_listener, event: Symfony\Component\Messenger\Event\WorkerStoppedEvent, method: onWorkerStopped }

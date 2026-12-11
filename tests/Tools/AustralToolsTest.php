@@ -14,12 +14,11 @@ declare(strict_types=1);
 namespace Austral\ToolsBundle\Tests\Tools;
 
 use Austral\ToolsBundle\AustralTools;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Random\RandomException;
 
-/**
- * @covers \Austral\ToolsBundle\AustralTools
- */
+#[CoversClass(AustralTools::class)]
 class AustralToolsTest extends TestCase
 {
   /**

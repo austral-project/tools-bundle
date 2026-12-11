@@ -16,11 +16,13 @@ services:
     alias:        Austral\ToolsBundle\Services\Debug
     public:       true
 
-  ##### Service Status checker
+  ##### Service Status checker ($cache and $ttl are set from austral_tools.status by AustralToolsExtension)
   Austral\ToolsBundle\Services\ServicesStatusChecker:
     arguments:
-      $projectDir:  '%kernel.project_dir%'
-      $services:    '%austral.tools.services%'
+      $cache:       '@cache.app'
+      $ttl:         30
+      $clock:       '@?clock'
+      $logger:      '@?logger'
   austral.tools.status-checker:
     alias:        Austral\ToolsBundle\Services\ServicesStatusChecker
     public:       true

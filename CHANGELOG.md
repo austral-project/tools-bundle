@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `add_in_array` is also available as a Twig filter (it was only a function).
 - `Command::setEventDispatcher()`: the event dispatcher of the Austral base command is injected by a setter call in the service definition.
+- Heartbeat of the Messenger worker: `Bridge\Messenger\WorkerHeartbeatListener` (tag `kernel.event_listener` on `WorkerStartedEvent`, `WorkerRunningEvent` and `WorkerStoppedEvent`, loaded only when symfony/messenger is installed) records a heartbeat of `messenger:consume` when the worker starts, at most every 5 seconds while it runs, and removes it when it stops. The worker is seen from another container or server than the application when both use a shared cache pool.
+- `ServicesStatusChecker::beat()` and `stop()`, constants `ServicesStatusChecker::MESSENGER_WORKER` (`messenger:consume`) and `DEFAULT_TTL`.
+- Configuration `austral_tools.status.cache_pool` (cache pool PSR-6 of the heartbeats, `cache.app` by default) and `austral_tools.status.ttl` (seconds after which a command without heartbeat is seen as stopped, 30 by default, 10 minimum).
 
 ### Changed
 
@@ -19,7 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Base unit tests and quality tooling (PHPStan, Rector).
 - **BREAKING** Services are defined explicitly (no autowiring, no autoconfiguration). Service ids named after a class (`Austral\ToolsBundle\…`) are private: use the public `austral.tools.debug` and `austral.tools.status-checker` aliases to get a service from the container. Autowiring a class of the bundle in an application still works.
 - **BREAKING** The Austral base command (`Austral\ToolsBundle\Command\Base\Command`) no longer uses the service container: a command receives its dependencies through its constructor, and the event dispatcher through `setEventDispatcher()`.
-- **BREAKING** `Austral\ToolsBundle\Command\StatusChecker` is renamed `StatusCheckerCommand` (the command name `austral:tools:status-checker` does not change). It receives `ServicesStatusChecker` through its constructor, and `ServicesStatusChecker` no longer receives the service container.
+- **BREAKING** `ServicesStatusChecker` keeps the heartbeats of the commands in a cache pool instead of the file `var/services.status` written by `ps aux | grep` (the worker was not seen when it ran in another container than the application). Its constructor receives the cache pool, the ttl, an optional clock (`Psr\Clock\ClockInterface`) and an optional logger, instead of the project folder and the list of services. `getServiceIsRunByCommand()` keeps its signature: true when the last heartbeat of the command is younger than the ttl, false otherwise or on an error of the cache pool (it no longer throws).
+- Dependencies: `psr/cache`, `psr/clock` and `psr/log` are required (used directly by `ServicesStatusChecker`); `symfony/messenger` is suggested.
 
 ### Fixed
 
@@ -32,6 +36,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **BREAKING** `AustralTools::getValueByKey()`: use `valueByKey()`, which takes the same arguments.
 - **BREAKING** `AustralTools::encrypte()` and `decrypte()`: they did not encrypt securely (a repeating XOR key, a fixed "random" key written into the result, no integrity check) and `encrypte()` reseeded the random generator of the whole process with `srand(0)`. No Austral bundle uses them. Use `sodium_crypto_secretbox()` instead (see UPGRADE-4.0).
 - `ConsoleEventSubscriber`: its listeners were empty and it was never registered as a service.
+- **BREAKING** The command `austral:tools:status-checker` (`Command\StatusChecker`, `austral.tools.status-checker.command`): the worker records its own heartbeat. Remove it from your supervisor or Docker Compose configuration.
+- **BREAKING** `ServicesStatusChecker::write()`, `read()` and `getSleep()`, and the status file `var/services.status`.
+- **BREAKING** The parameter `austral.tools.services` (list of the commands watched by `ps`).
 - The `twig.extension.tools` alias is no longer public.
 - `symfony/contracts` dependency: not used by the bundle. As a meta-package, it replaced the individual `symfony/*-contracts` packages, which hid them from composer-require-checker in the bundles depending on tools-bundle.
 

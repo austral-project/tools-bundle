@@ -87,9 +87,70 @@ App\Command\ImportCommand:
 
 With `autowire: true`, the importer is injected automatically. The `calls` line is needed for the `austral.event.console.execute.before` / `.after` events to be dispatched.
 
-### `StatusChecker` renamed `StatusCheckerCommand`
+### Status of the Messenger worker: heartbeat in a cache pool, `austral:tools:status-checker` removed
 
-`Austral\ToolsBundle\Command\StatusChecker` is renamed `Austral\ToolsBundle\Command\StatusCheckerCommand`. The command name, `austral:tools:status-checker`, does not change. Only code that extends or references the class must be updated.
+In 3.1, the command `austral:tools:status-checker` ran in a loop, looked for `messenger:consume` with `ps aux | grep` and wrote `var/services.status`, read by `ServicesStatusChecker`. With Docker, the worker runs in another container than php-fpm: `ps` did not see it, and every email or notification was sent at once.
+
+In 4.0, the worker records its own heartbeat (`Bridge\Messenger\WorkerHeartbeatListener`, loaded when symfony/messenger is installed) in a cache pool, and `ServicesStatusChecker::getServiceIsRunByCommand('messenger:consume')` reads it there. Removed: the command `austral:tools:status-checker` and its service `austral.tools.status-checker.command`, the class `Command\StatusChecker`, the parameter `austral.tools.services`, the methods `write()`, `read()` and `getSleep()` of `ServicesStatusChecker`, and the file `var/services.status`.
+
+1. Remove the command from your supervisor, Docker Compose or systemd configuration.
+
+   Before:
+
+   ```yaml
+   # compose.yaml
+   services:
+     status-checker:
+       command: php bin/console austral:tools:status-checker --service
+     worker:
+       command: php bin/console messenger:consume async
+   ```
+
+   After:
+
+   ```yaml
+   # compose.yaml
+   services:
+     worker:
+       command: php bin/console messenger:consume async
+   ```
+
+   Same for supervisor: remove the `[program:...]` block that runs `austral:tools:status-checker`.
+
+2. When the worker and the application run in different containers or servers, give them a shared cache pool (the default `cache.app` is a folder of `var/cache`, local to each container):
+
+   ```yaml
+   # config/packages/cache.yaml
+   framework:
+       cache:
+           default_doctrine_dbal_provider: doctrine.dbal.default_connection
+           pools:
+               cache.austral_status:
+                   adapter: cache.adapter.doctrine_dbal   # or cache.adapter.redis with a provider
+
+   # config/packages/austral_tools.yaml
+   austral_tools:
+       status:
+           cache_pool: cache.austral_status
+   ```
+
+3. You can delete the file `var/services.status`: it is no longer read.
+
+`getServiceIsRunByCommand()` keeps its signature. It no longer throws: an error of the cache pool returns `false`. Code that creates `ServicesStatusChecker` itself (tests…) must give the new arguments.
+
+Before:
+
+```php
+$statusChecker = new ServicesStatusChecker($projectDir, $services);
+$statusChecker->write('run');
+```
+
+After:
+
+```php
+$statusChecker = new ServicesStatusChecker(new ArrayAdapter()); // any PSR-6 pool, ttl 30 seconds by default
+$statusChecker->beat(ServicesStatusChecker::MESSENGER_WORKER);  // stop() removes the heartbeat
+```
 
 ### `AustralTools::encrypte()` and `decrypte()` removed
 

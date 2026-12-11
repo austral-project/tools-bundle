@@ -13,208 +13,178 @@ declare(strict_types=1);
 
 namespace Austral\ToolsBundle\Services;
 
-use Austral\ToolsBundle\AustralTools;
-use Symfony\Component\Process\Process;
+use Psr\Cache\CacheItemPoolInterface;
+use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * Austral Services status checker.
+ *
+ * A long-running command (the worker "messenger:consume", see Bridge\Messenger\WorkerHeartbeatListener) records a
+ * heartbeat in a cache pool (PSR-6, austral_tools.status.cache_pool) with beat(), and removes it with stop() when it
+ * ends. A command runs when its last heartbeat is younger than austral_tools.status.ttl seconds.
+ * The pool must be shared by the processes that beat and the processes that read (php-fpm and the worker in different
+ * containers or servers: a Doctrine DBAL or Redis pool, not a filesystem pool local to each container).
+ * An error of the cache pool never reaches the caller: beat() and stop() log it, getServiceIsRunByCommand() returns
+ * false.
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
 class ServicesStatusChecker
 {
   /**
-   * @var string
+   * Command of the worker of Messenger.
    */
-  protected string $pathFileStatus;
+  public const string MESSENGER_WORKER = 'messenger:consume';
 
   /**
-   * @var int
+   * Prefix of the cache keys, followed by a hash of the command (":" is reserved in PSR-6 keys).
    */
-  protected int $sleep = 5;
+  public const string CACHE_KEY_PREFIX = 'austral_tools.status.';
+
+  /**
+   * Default lifetime of a heartbeat, in seconds.
+   */
+  public const int DEFAULT_TTL = 30;
 
   /**
    * ServicesStatusChecker constructor
    *
-   * @param string               $projectDir
-   * @param array<string, mixed> $services
+   * @param CacheItemPoolInterface $cache  austral_tools.status.cache_pool
+   * @param int                    $ttl    austral_tools.status.ttl, in seconds: lifetime of a heartbeat
+   * @param ClockInterface|null    $clock  current time, the system time when null
+   * @param LoggerInterface|null   $logger errors of the cache pool
    */
   public function __construct(
-    string $projectDir,
-    protected array $services
+    private readonly CacheItemPoolInterface $cache,
+    private readonly int $ttl = self::DEFAULT_TTL,
+    private readonly ?ClockInterface $clock = null,
+    private readonly ?LoggerInterface $logger = null,
   ) {
-    $this->pathFileStatus = AustralTools::join(
-      $projectDir,
-      'var',
-      'services.status'
-    );
   }
 
   /**
-   * @return int
-   */
-  public function getSleep(): int
-  {
-    return $this->sleep;
-  }
-
-  /**
-   * @param string|null $forceStatus
+   * getTtl
    *
-   * @return $this
+   * @return int lifetime of a heartbeat, in seconds
    */
-  public function write(?string $forceStatus = null): static
+  public function getTtl(): int
   {
-    $servicesStatusChecker = $this->createDefaultServicesStatus();
-    foreach ($this->services as $key => $service)
+    return $this->ttl;
+  }
+
+  /**
+   * beat
+   * Records that the command runs now. An error of the cache pool is logged.
+   *
+   * @param string $command
+   *
+   * @return void
+   */
+  public function beat(string $command): void
+  {
+    try
     {
-      if ($forceStatus)
+      $item = $this->cache->getItem(self::cacheKey($command));
+      $item->set($this->now());
+      $item->expiresAfter($this->ttl);
+      if (!$this->cache->save($item))
       {
-        $status = $forceStatus;
+        $this->logger?->warning('The heartbeat of the command "{command}" could not be saved in the cache pool.', ['command' => $command]);
       }
-      else
-      {
-        $status = 'stop';
-        $command = "ps aux | grep -e \"{$service['command']}\" | grep -v grep | awk '{ print $2 }'";
-        $process = Process::fromShellCommandline($command);
-        $process->run(function ($type) use (&$status) {
-          if (Process::ERR === $type)
-          {
-            $status = 'error';
-          }
-          else
-          {
-            $status = 'run';
-          }
-        });
-      }
-      $servicesStatusChecker['services'][$key] = $this->createStatusByService($service, $status);
     }
-    $this->save($servicesStatusChecker);
-
-    return $this;
+    catch (\Throwable $exception)
+    {
+      $this->logger?->warning('The heartbeat of the command "{command}" could not be saved in the cache pool: {message}', [
+        'command' => $command,
+        'message' => $exception->getMessage(),
+        'exception' => $exception,
+      ]);
+    }
   }
 
   /**
-   * @return array<string, mixed>
-   */
-  protected function createDefaultServicesStatus(): array
-  {
-    $servicesStatus = [];
-    $servicesStatus['update'] = date('Y-m-d H:i:s');
-    $servicesStatus['refresh_delay'] = $this->sleep;
-    $servicesStatus['services'] = [];
-
-    return $servicesStatus;
-  }
-
-  /**
-   * @return array<string, mixed>
+   * stop
+   * Records that the command stopped: its heartbeat is removed. An error of the cache pool is logged.
    *
-   * @throws \Exception
+   * @param string $command
+   *
+   * @return void
    */
-  public function read(): array
+  public function stop(string $command): void
   {
-    return $this->getServicesByStatusFinal();
+    try
+    {
+      $this->cache->deleteItem(self::cacheKey($command));
+    }
+    catch (\Throwable $exception)
+    {
+      $this->logger?->warning('The heartbeat of the command "{command}" could not be removed from the cache pool: {message}', [
+        'command' => $command,
+        'message' => $exception->getMessage(),
+        'exception' => $exception,
+      ]);
+    }
   }
 
   /**
+   * getServiceIsRunByCommand
+   * The last heartbeat of the command is younger than the ttl. False without heartbeat, after stop(), or on an error of
+   * the cache pool (never throws).
+   *
    * @param string $command
    *
    * @return bool
-   *
-   * @throws \Exception
    */
   public function getServiceIsRunByCommand(string $command): bool
   {
-    $service = AustralTools::valueByKey($this->getServicesByStatusFinal(), $command, []);
-
-    return 'run' === AustralTools::valueByKey($service, 'status', 'stop');
-  }
-
-  /**
-   * @return array<string, mixed>
-   *
-   * @throws \Exception
-   */
-  protected function getServicesByStatusFinal(): array
-  {
-    $servicesByStatus = $this->getFileContent();
-    $refreshDelay = AustralTools::valueByKey($servicesByStatus, 'refresh_delay', $this->sleep);
-
-    $commandStatus = 'stop';
-    if ($updates = AustralTools::valueByKey($servicesByStatus, 'update'))
+    try
     {
-      $updatesDate = new \DateTime($updates);
-      $dateNow = new \DateTime();
-      $dateNow->sub(new \DateInterval('PT'.($refreshDelay * 2).'S'));
-      if ($updatesDate->getTimestamp() >= $dateNow->getTimestamp())
+      $item = $this->cache->getItem(self::cacheKey($command));
+      if (!$item->isHit())
       {
-        $commandStatus = 'run';
+        return false;
       }
-    }
-
-    $servicesByStatusFinal = [];
-    foreach ($this->services as $key => $service)
-    {
-      $statusFinal = 'stop';
-      if ($serviceByStatus = AustralTools::valueByKey(AustralTools::valueByKey($servicesByStatus, 'services', []), $key, []))
+      $beat = $item->get();
+      if (!\is_int($beat) && !\is_float($beat))
       {
-        if ('run' == $commandStatus)
-        {
-          $statusFinal = $serviceByStatus['status'];
-        }
+        return false;
       }
-      $servicesByStatusFinal[$service['command']] = $this->createStatusByService($service, $statusFinal);
+
+      // A heartbeat slightly in the future (clocks of two servers) is recent
+      return $this->now() - (float) $beat < $this->ttl;
     }
-
-    return $servicesByStatusFinal;
-  }
-
-  /**
-   * @return array<string, mixed>
-   */
-  protected function getFileContent(): array
-  {
-    if (file_exists($this->pathFileStatus))
+    catch (\Throwable $exception)
     {
-      $fileContent = file_get_contents($this->pathFileStatus);
-      $jsonEncode = json_decode(is_string($fileContent) ? $fileContent : '{}', true);
+      $this->logger?->warning('The heartbeat of the command "{command}" could not be read from the cache pool: {message}', [
+        'command' => $command,
+        'message' => $exception->getMessage(),
+        'exception' => $exception,
+      ]);
 
-      return is_array($jsonEncode) ? $jsonEncode : [];
+      return false;
     }
-
-    return [];
   }
 
   /**
-   * @param array<string, mixed> $servicesStatus
+   * cacheKey
    *
-   * @return $this
+   * @param string $command
+   *
+   * @return string key of the heartbeat of the command in the cache pool
    */
-  protected function save(array $servicesStatus): static
+  public static function cacheKey(string $command): string
   {
-    $directory = \dirname($this->pathFileStatus);
-    if (!is_dir($directory) && !mkdir($directory, 0o775, true) && !is_dir($directory))
-    {
-      throw new \RuntimeException(sprintf('Unable to create the directory "%s".', $directory));
-    }
-    file_put_contents($this->pathFileStatus, json_encode($servicesStatus));
-
-    return $this;
+    return self::CACHE_KEY_PREFIX.hash('xxh128', $command);
   }
 
   /**
-   * @param array<string, mixed> $service
-   * @param string               $status
+   * now
    *
-   * @return array<string, mixed>
+   * @return float current Unix time, with microseconds
    */
-  protected function createStatusByService(array $service, string $status): array
+  private function now(): float
   {
-    $serviceStatus = $service;
-    $serviceStatus['status'] = $status;
-
-    return $serviceStatus;
+    return (float) ($this->clock?->now() ?? new \DateTimeImmutable())->format('U.u');
   }
 }

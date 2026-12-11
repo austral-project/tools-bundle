@@ -13,11 +13,19 @@ declare(strict_types=1);
 
 namespace Austral\ToolsBundle\DependencyInjection;
 
+use Austral\ToolsBundle\Bridge\Messenger\WorkerHeartbeatListener;
+use Austral\ToolsBundle\Services\ServicesStatusChecker;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 
 /**
  * Austral Tools Configuration.
+ *
+ * austral_tools:
+ *   status:
+ *     cache_pool:   cache pool (PSR-6) of the heartbeats of the commands (worker messenger:consume), shared by the
+ *                   worker and the application when they run in different containers or servers
+ *     ttl:          seconds after which a command without heartbeat is seen as stopped
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  *
@@ -26,10 +34,28 @@ use Symfony\Component\Config\Definition\ConfigurationInterface;
 class Configuration implements ConfigurationInterface
 {
   /**
+   * Minimum ttl: twice the interval of the heartbeats of the worker.
+   */
+  public const int MIN_TTL = 2 * WorkerHeartbeatListener::INTERVAL;
+
+  /**
    * {@inheritdoc}
    */
   public function getConfigTreeBuilder(): TreeBuilder
   {
-    return new TreeBuilder('austral_tools');
+    $treeBuilder = new TreeBuilder('austral_tools');
+    $treeBuilder->getRootNode()
+      ->addDefaultsIfNotSet()
+      ->children()
+        ->arrayNode('status')
+          ->addDefaultsIfNotSet()
+          ->children()
+            ->scalarNode('cache_pool')->cannotBeEmpty()->defaultValue('cache.app')->info('Cache pool (PSR-6) of the heartbeats of the commands, shared by the worker and the application when they run in different containers or servers')->end()
+            ->integerNode('ttl')->min(self::MIN_TTL)->defaultValue(ServicesStatusChecker::DEFAULT_TTL)->info('Seconds after which a command without heartbeat is seen as stopped')->end()
+          ->end()
+        ->end()
+      ->end();
+
+    return $treeBuilder;
   }
 }

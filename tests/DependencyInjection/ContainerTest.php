@@ -13,20 +13,25 @@ declare(strict_types=1);
 
 namespace Austral\ToolsBundle\Tests\DependencyInjection;
 
-use Austral\ToolsBundle\Command\StatusCheckerCommand;
+use Austral\ToolsBundle\Bridge\Messenger\WorkerHeartbeatListener;
 use Austral\ToolsBundle\DependencyInjection\AustralToolsExtension;
+use Austral\ToolsBundle\Services\ServicesStatusChecker;
 use Austral\ToolsBundle\TwigExtension\ToolsTwig;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
+use Symfony\Component\DependencyInjection\Reference;
 use Symfony\Component\EventDispatcher\EventDispatcher;
-use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\Messenger\Event\WorkerRunningEvent;
+use Symfony\Component\Messenger\Event\WorkerStartedEvent;
+use Symfony\Component\Messenger\Event\WorkerStoppedEvent;
 
 /**
  * The services are defined explicitly: a missing or misnamed argument only shows up when the container
  * is compiled or the service is created. This test loads the extension, compiles the container and
- * creates every service of the bundle.
+ * creates every service of the bundle, with and without the bridge with symfony/messenger.
  */
 final class ContainerTest extends TestCase
 {
@@ -114,18 +119,86 @@ final class ContainerTest extends TestCase
     }
   }
 
-  public function testTheCommandIsRegisteredWithItsNameAndTheEventDispatcher(): void
+  public function testTheStatusCheckerCommandIsRemoved(): void
+  {
+    $container = self::loadExtension();
+
+    self::assertFalse($container->has('austral.tools.status-checker.command'));
+    self::assertSame([], $container->findTaggedServiceIds('console.command'));
+    self::assertFalse($container->hasParameter('austral.tools.services'));
+  }
+
+  public function testTheStatusCheckerUsesCacheAppByDefault(): void
+  {
+    $container = self::loadExtension();
+
+    $definition = $container->getDefinition(ServicesStatusChecker::class);
+    self::assertEquals(new Reference('cache.app'), $definition->getArgument('$cache'));
+    self::assertSame(ServicesStatusChecker::DEFAULT_TTL, $definition->getArgument('$ttl'));
+
+    $container = self::compiledContainer(publicServices: false);
+    $statusChecker = $container->get('austral.tools.status-checker');
+    self::assertInstanceOf(ServicesStatusChecker::class, $statusChecker);
+    self::assertSame(ServicesStatusChecker::DEFAULT_TTL, $statusChecker->getTtl());
+  }
+
+  public function testTheStatusCheckerUsesTheConfiguredPoolAndTtl(): void
+  {
+    $container = self::loadExtension(configs: [['status' => ['cache_pool' => 'app.status_pool', 'ttl' => 60]]]);
+    $container->setDefinition('app.status_pool', new Definition(ArrayAdapter::class))->setPublic(true);
+
+    $definition = $container->getDefinition(ServicesStatusChecker::class);
+    self::assertEquals(new Reference('app.status_pool'), $definition->getArgument('$cache'));
+    self::assertSame(60, $definition->getArgument('$ttl'));
+
+    $container->compile();
+    $statusChecker = $container->get('austral.tools.status-checker');
+    self::assertInstanceOf(ServicesStatusChecker::class, $statusChecker);
+    self::assertSame(60, $statusChecker->getTtl());
+    $statusChecker->beat(ServicesStatusChecker::MESSENGER_WORKER);
+    $pool = $container->get('app.status_pool');
+    self::assertInstanceOf(ArrayAdapter::class, $pool);
+    self::assertTrue($pool->hasItem(ServicesStatusChecker::cacheKey(ServicesStatusChecker::MESSENGER_WORKER)), 'The heartbeat is in the configured pool.');
+  }
+
+  public function testTheMessengerBridgeListensToTheWorkerEvents(): void
   {
     $container = self::compiledContainer(publicServices: true);
 
-    $tags = $container->findTaggedServiceIds('console.command');
-    self::assertArrayHasKey('austral.tools.status-checker.command', $tags);
-    self::assertSame('austral:tools:status-checker', $tags['austral.tools.status-checker.command'][0]['command'] ?? null);
+    $tags = $container->findTaggedServiceIds('kernel.event_listener');
+    self::assertArrayHasKey(WorkerHeartbeatListener::class, $tags);
+    self::assertSame([
+      ['event' => WorkerStartedEvent::class, 'method' => 'onWorkerStarted'],
+      ['event' => WorkerRunningEvent::class, 'method' => 'onWorkerRunning'],
+      ['event' => WorkerStoppedEvent::class, 'method' => 'onWorkerStopped'],
+    ], $tags[WorkerHeartbeatListener::class]);
+    foreach ($tags[WorkerHeartbeatListener::class] as $tag)
+    {
+      self::assertTrue(method_exists(WorkerHeartbeatListener::class, $tag['method']));
+    }
+    self::assertInstanceOf(WorkerHeartbeatListener::class, $container->get(WorkerHeartbeatListener::class));
+  }
 
-    $command = $container->get('austral.tools.status-checker.command');
-    self::assertInstanceOf(StatusCheckerCommand::class, $command);
-    $dispatcher = new \ReflectionProperty($command, 'eventDispatcher')->getValue($command);
-    self::assertInstanceOf(EventDispatcherInterface::class, $dispatcher);
+  public function testWithoutMessengerTheBridgeIsNotLoaded(): void
+  {
+    $container = self::loadExtension(messenger: false);
+
+    self::assertFalse($container->has(WorkerHeartbeatListener::class));
+    self::assertSame([], $container->findTaggedServiceIds('kernel.event_listener'));
+
+    $container->compile();
+    $statusChecker = $container->get('austral.tools.status-checker');
+    self::assertInstanceOf(ServicesStatusChecker::class, $statusChecker);
+    self::assertFalse($statusChecker->getServiceIsRunByCommand(ServicesStatusChecker::MESSENGER_WORKER));
+  }
+
+  public function testTheBridgeFollowsTheInstallationOfMessenger(): void
+  {
+    $container = new ContainerBuilder();
+    $container->setParameter('kernel.project_dir', sys_get_temp_dir());
+    new AustralToolsExtension()->load([], $container);
+
+    self::assertSame(class_exists(WorkerRunningEvent::class), $container->has(WorkerHeartbeatListener::class));
   }
 
   public function testTheTwigExtensionIsTaggedAndDeclaresTheTemplateNames(): void
@@ -205,15 +278,19 @@ final class ContainerTest extends TestCase
   }
 
   /**
-   * The event dispatcher, which the bundle needs from the application, is added as a minimal definition.
-   * debug.stopwatch is optional and left out.
+   * The event dispatcher and cache.app, which the bundle needs from the application, are added as minimal
+   * definitions. debug.stopwatch, clock and logger are optional and left out.
+   *
+   * @param bool                       $messenger symfony/messenger is installed (bridge loaded)
+   * @param list<array<string, mixed>> $configs   configurations of austral_tools
    */
-  private static function loadExtension(): ContainerBuilder
+  private static function loadExtension(bool $messenger = true, array $configs = []): ContainerBuilder
   {
     $container = new ContainerBuilder();
     $container->setParameter('kernel.project_dir', sys_get_temp_dir());
     $container->setDefinition('event_dispatcher', new Definition(EventDispatcher::class));
-    new AustralToolsExtension()->load([], $container);
+    $container->setDefinition('cache.app', new Definition(ArrayAdapter::class));
+    new AustralToolsExtension($messenger)->load($configs, $container);
 
     return $container;
   }
