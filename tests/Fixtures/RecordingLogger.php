@@ -27,6 +27,7 @@ final class RecordingLogger extends AbstractLogger
 
   /**
    * log
+   * $message without a native type: compatible with psr/log 1 (lowest dependencies) to 3.
    *
    * @param mixed                $level
    * @param string|\Stringable   $message
@@ -34,7 +35,7 @@ final class RecordingLogger extends AbstractLogger
    *
    * @return void
    */
-  public function log($level, string|\Stringable $message, array $context = []): void
+  public function log($level, $message, array $context = []): void
   {
     $replacements = [];
     foreach ($context as $key => $value)
