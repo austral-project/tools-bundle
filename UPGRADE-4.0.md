@@ -42,6 +42,23 @@ Injecting a service is not affected: autowiring `Austral\ToolsBundle\Services\De
 
 The `twig.extension.tools` alias is no longer public. The Twig functions, filters and tests keep their 3.1 names.
 
+### Gedmo listeners: sortable and timestampable only
+
+3.1 registered six Gedmo listeners (`gedmo.listener.tree`, `translatable`, `timestampable`, `sluggable`, `sortable`,
+`loggable`), with the annotation reader. 4.0 registers the two used by the Austral entities, which read the attributes:
+
+| 3.1 | 4.0 |
+|-----|-----|
+| `gedmo.listener.sortable` | `Gedmo\Sortable\SortableListener` (private) |
+| `gedmo.listener.timestampable` | `Gedmo\Timestampable\TimestampableListener` (private, clock of the application) |
+| `gedmo.listener.tree`, `translatable`, `sluggable`, `loggable` | removed |
+
+An application that uses Tree, Translatable, Sluggable or Loggable declares their listener itself (or with
+stof/doctrine-extensions-bundle).
+
+> **Warning:** do not enable `sortable` or `timestampable` in stof/doctrine-extensions-bundle too: the listener would
+> run twice.
+
 ### Austral base command: no more service container
 
 `Austral\ToolsBundle\Command\Base\Command` no longer receives the service container: `setContainer()` and the `$container` property are removed, and so is `$initEntityMapping`. A command receives the services it uses through its constructor, and the event dispatcher through `setEventDispatcher()`, called by its service definition. Without a dispatcher, the command runs without dispatching the console events.

@@ -26,3 +26,24 @@ services:
   austral.tools.status-checker:
     alias:        Austral\ToolsBundle\Services\ServicesStatusChecker
     public:       true
+
+  ##### Doctrine extensions (Gedmo): position of the sortable entities (#[Gedmo\SortablePosition], #[Gedmo\SortableGroup])
+  # and dates of the timestampable entities (#[Gedmo\Timestampable], EntityTimestampableTrait of entity-bundle), as the
+  # listeners gedmo.listener.* of 3.1. Mapping read from the attributes; used only when doctrine-bundle is installed.
+  Gedmo\Sortable\SortableListener:
+    tags:
+      - { name: doctrine.event_listener, event: onFlush }
+      - { name: doctrine.event_listener, event: loadClassMetadata }
+      - { name: doctrine.event_listener, event: prePersist }
+      - { name: doctrine.event_listener, event: postPersist }
+      - { name: doctrine.event_listener, event: preUpdate }
+      - { name: doctrine.event_listener, event: postRemove }
+      - { name: doctrine.event_listener, event: postFlush }
+
+  Gedmo\Timestampable\TimestampableListener:
+    calls:
+      - [ setClock, ['@?clock'] ]
+    tags:
+      - { name: doctrine.event_listener, event: prePersist }
+      - { name: doctrine.event_listener, event: onFlush }
+      - { name: doctrine.event_listener, event: loadClassMetadata }

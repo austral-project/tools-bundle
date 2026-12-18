@@ -17,6 +17,8 @@ use Austral\ToolsBundle\Bridge\Messenger\WorkerHeartbeatListener;
 use Austral\ToolsBundle\DependencyInjection\AustralToolsExtension;
 use Austral\ToolsBundle\Services\ServicesStatusChecker;
 use Austral\ToolsBundle\TwigExtension\ToolsTwig;
+use Gedmo\Sortable\SortableListener;
+use Gedmo\Timestampable\TimestampableListener;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -190,6 +192,39 @@ final class ContainerTest extends TestCase
     $statusChecker = $container->get('austral.tools.status-checker');
     self::assertInstanceOf(ServicesStatusChecker::class, $statusChecker);
     self::assertFalse($statusChecker->getServiceIsRunByCommand(ServicesStatusChecker::MESSENGER_WORKER));
+  }
+
+  /**
+   * @return iterable<string, array{class-string<SortableListener|TimestampableListener>}>
+   */
+  public static function gedmoListeners(): iterable
+  {
+    yield 'sortable' => [SortableListener::class];
+    yield 'timestampable' => [TimestampableListener::class];
+  }
+
+  /**
+   * The Gedmo listeners of 3.1 used by the Austral entities (position of the sortable entities, dates of the
+   * timestampable ones) listen to every Doctrine event they subscribe to, and can be created.
+   *
+   * @param class-string<SortableListener|TimestampableListener> $class
+   */
+  #[DataProvider('gedmoListeners')]
+  public function testTheGedmoListenerListensToItsDoctrineEvents(string $class): void
+  {
+    $container = self::loadExtension();
+    $tags = $container->findTaggedServiceIds('doctrine.event_listener');
+
+    self::assertArrayHasKey($class, $tags);
+    $events = array_map(static fn (array $tag): string => $tag['event'], $tags[$class]);
+    $subscribed = new $class()->getSubscribedEvents();
+    sort($events);
+    sort($subscribed);
+    self::assertSame($subscribed, $events);
+
+    $container->getDefinition($class)->setPublic(true);
+    $container->compile();
+    self::assertInstanceOf($class, $container->get($class));
   }
 
   public function testTheBridgeFollowsTheInstallationOfMessenger(): void

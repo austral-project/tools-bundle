@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **BREAKING** Gedmo listeners: only `Gedmo\Sortable\SortableListener` and `Gedmo\Timestampable\TimestampableListener` are registered (attributes, tag `doctrine.event_listener`, clock of the application), under their class name instead of `gedmo.listener.sortable` and `gedmo.listener.timestampable`. The listeners tree, translatable, sluggable and loggable of 3.1 are no longer registered.
 - **BREAKING** Every PHP file is in strict mode (`declare(strict_types=1)`): a scalar of the wrong type given to a method of the bundle (an `int` for a `string`, a numeric string for an `int`…) throws a `TypeError` instead of being converted
 - Support for **Symfony 7.4 LTS** (PHP **≥ 8.4**).
 - CI matrix for PHP 8.4/8.5 + PHPUnit Bridge.
