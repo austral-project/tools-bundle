@@ -19,6 +19,8 @@ use Symfony\Component\HttpKernel\Bundle\Bundle;
 /**
  * Austral Tools Bundle.
  *
+ * Its resources follow the structure recommended by Symfony, at the root of the package: config/.
+ *
  * @author Matthieu Beurel <matthieu@austral.dev>
  */
 class AustralToolsBundle extends Bundle
@@ -29,5 +31,14 @@ class AustralToolsBundle extends Bundle
   public function build(ContainerBuilder $container): void
   {
     parent::build($container);
+  }
+
+  /**
+   * {@inheritDoc}
+   */
+  public function getPath(): string
+  {
+    // Modern structure: config/ is at the root of the bundle
+    return \dirname(__DIR__);
   }
 }

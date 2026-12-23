@@ -24,7 +24,7 @@ use Symfony\Component\Messenger\Event\WorkerRunningEvent;
 /**
  * Austral ToolsExtension.
  *
- * Bridges: Resources/config/bridge/messenger.yaml when symfony/messenger is installed (heartbeat of the worker).
+ * Bridges: config/bridge/messenger.yaml when symfony/messenger is installed (heartbeat of the worker).
  *
  * @author Matthieu Beurel <matthieu@austral.dev>
  *
@@ -56,7 +56,7 @@ class AustralToolsExtension extends Extension
   {
     $config = $this->processConfiguration(new Configuration(), $configs);
 
-    $loader = new YamlFileLoader($container, new FileLocator(__DIR__.'/../Resources/config'));
+    $loader = new YamlFileLoader($container, new FileLocator(\dirname(__DIR__, 2).'/config'));
     $loader->load('services.yaml');
     $container->getDefinition(ServicesStatusChecker::class)
       ->setArgument('$cache', new Reference($config['status']['cache_pool']))

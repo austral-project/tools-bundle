@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **BREAKING** The Austral base command (`Austral\ToolsBundle\Command\Base\Command`) no longer uses the service container: a command receives its dependencies through its constructor, and the event dispatcher through `setEventDispatcher()`.
 - **BREAKING** `ServicesStatusChecker` keeps the heartbeats of the commands in a cache pool instead of the file `var/services.status` written by `ps aux | grep` (the worker was not seen when it ran in another container than the application). Its constructor receives the cache pool, the ttl, an optional clock (`Psr\Clock\ClockInterface`) and an optional logger, instead of the project folder and the list of services. `getServiceIsRunByCommand()` keeps its signature: true when the last heartbeat of the command is younger than the ttl, false otherwise or on an error of the cache pool (it no longer throws).
 - Dependencies: `psr/cache`, `psr/clock` and `psr/log` are required (used directly by `ServicesStatusChecker`); `symfony/messenger` is suggested.
+- Structure recommended by Symfony: `config/` at the root of the package (`AustralToolsBundle::getPath()`).
 
 ### Fixed
 
