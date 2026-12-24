@@ -15,6 +15,7 @@ namespace Austral\ToolsBundle\Tests\Tools;
 
 use Austral\ToolsBundle\AustralTools;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Random\RandomException;
 
@@ -359,6 +360,76 @@ class AustralToolsTest extends TestCase
   }
 
   /**
+   * humanizedSizes
+   *
+   * @return iterable<string, array{string|null, int}>
+   */
+  public static function humanizedSizes(): iterable
+  {
+    yield 'decimal point' => ['1.5Go', 1610612736];
+    yield 'decimal comma and space' => ['1,5 Go', 1610612736];
+    yield 'megabytes with a space' => ['10 Mo', 10485760];
+    yield 'megabytes without space' => ['10Mo', 10485760];
+    yield 'short unit in lower case' => ['512k', 524288];
+    yield 'short unit in upper case' => ['2M', 2097152];
+    yield 'kilobytes' => ['2 Ko', 2048];
+    yield 'bytes' => ['500 o', 500];
+    yield 'without unit' => ['100', 100];
+    yield 'several spaces' => ['2  Ko', 2048];
+    yield 'unit in upper case' => ['10 MO', 10485760];
+    yield 'unit in lower case' => ['10 mo', 10485760];
+    yield 'rounded to the nearest byte' => ['0.3 Ko', 307];
+    yield 'text' => ['not a size', 0];
+    yield 'unit without number' => ['Go', 0];
+    yield 'empty string' => ['', 0];
+    yield 'null' => [null, 0];
+  }
+
+  /**
+   * testUnHumanizeSize
+   *
+   * @param string|null $size
+   * @param int         $expected
+   *
+   * @return void
+   */
+  #[DataProvider('humanizedSizes')]
+  public function testUnHumanizeSize(?string $size, int $expected): void
+  {
+    $this->assertSame($expected, AustralTools::unHumanizeSize($size));
+  }
+
+  /**
+   * exactSizes
+   * Sizes that humanizeSize() does not round.
+   *
+   * @return iterable<string, array{int, string}>
+   */
+  public static function exactSizes(): iterable
+  {
+    yield 'zero' => [0, '0 o'];
+    yield 'bytes' => [500, '500 o'];
+    yield 'kilobytes' => [2048, '2 Ko'];
+    yield 'megabytes' => [1572864, '1.5 Mo'];
+    yield 'gigabytes' => [1610612736, '1.5 Go'];
+  }
+
+  /**
+   * testUnHumanizeSizeReadsWhatHumanizeSizeReturns
+   *
+   * @param int    $bytes
+   * @param string $humanized
+   *
+   * @return void
+   */
+  #[DataProvider('exactSizes')]
+  public function testUnHumanizeSizeReadsWhatHumanizeSizeReturns(int $bytes, string $humanized): void
+  {
+    $this->assertSame($humanized, AustralTools::humanizeSize($bytes));
+    $this->assertSame($bytes, AustralTools::unHumanizeSize($humanized));
+  }
+
+  /**
    * testMimeTypeAndExtension
    *
    * @return void
@@ -454,8 +525,61 @@ class AustralToolsTest extends TestCase
     $this->assertSame('Key:%missing%', AustralTools::replaceKeyByValue($str2, ['name' => 'Bob']));
   }
 
+  /**
+   * zeroValues
+   *
+   * @return iterable<string, array{int|float|string}>
+   */
+  public static function zeroValues(): iterable
+  {
+    yield 'integer' => [0];
+    yield 'float' => [0.0];
+    yield 'string' => ['0'];
+  }
+
+  /**
+   * testReplaceKeyByValueReplacesZero
+   *
+   * @param int|float|string $zero
+   *
+   * @return void
+   */
+  #[DataProvider('zeroValues')]
+  public function testReplaceKeyByValueReplacesZero(int|float|string $zero): void
+  {
+    $this->assertSame('Total: 0', AustralTools::replaceKeyByValue('Total: %total%', ['total' => $zero]));
+    $this->assertSame('Total: 0', AustralTools::replaceKeyByValue('Total: %total%', ['total' => $zero], false));
+  }
+
+  /**
+   * emptyValues
+   *
+   * @return iterable<string, array{mixed}>
+   */
+  public static function emptyValues(): iterable
+  {
+    yield 'null' => [null];
+    yield 'empty string' => [''];
+    yield 'false' => [false];
+    yield 'empty array' => [[]];
+  }
+
+  /**
+   * testReplaceKeyByValueWithoutValue
+   *
+   * @param mixed $empty
+   *
+   * @return void
+   */
+  #[DataProvider('emptyValues')]
+  public function testReplaceKeyByValueWithoutValue(mixed $empty): void
+  {
+    $this->assertSame('Total: %total%', AustralTools::replaceKeyByValue('Total: %total%', ['total' => $empty]));
+    $this->assertSame('Total: ', AustralTools::replaceKeyByValue('Total: %total%', ['total' => $empty], false));
+  }
+
   // ----------------------------------------
-  // Flatten / Unflatten / ToString
+  // Flatten / ToString
   // ----------------------------------------
 
   /**
@@ -476,21 +600,26 @@ class AustralToolsTest extends TestCase
   }
 
   /**
-   * testArrayByFlatten
+   * testFlattenArrayKeepsTheLists
+   * A list is a value: it stays whole under the key which holds it.
    *
    * @return void
    */
-  public function testArrayByFlatten(): void
+  public function testFlattenArrayKeepsTheLists(): void
   {
-    $flat = [
-      'a.b' => 1,
-      'a.c.d' => 2,
-      'e' => 3,
-    ];
-    $nested = AustralTools::arrayByFlatten($flat, '.');
-    $this->assertSame(1, $nested['a']['b']['element']);
-    $this->assertSame(2, $nested['a']['c']['d']['element']);
-    $this->assertSame(3, $nested['e']['element']);
+    $this->assertSame(
+      ['a.b' => 1, 'a.c' => ['x', 'y']],
+      AustralTools::flattenArray('.', ['a' => ['b' => 1, 'c' => ['x', 'y']]])
+    );
+    $this->assertSame(
+      ['a' => ['x', 'y'], 'b' => 1],
+      AustralTools::flattenArray('.', ['a' => ['x', 'y'], 'b' => 1])
+    );
+    $this->assertSame(
+      ['a_b' => 1, 'a_c' => ['x', 'y'], 'd.' => ['z']],
+      AustralTools::flattenArray('_', ['a' => ['b' => 1, 'c' => ['x', 'y']], 'd.' => ['z']]),
+      'The delimiter is not kept at the end of the key of a list.'
+    );
   }
 
   /**

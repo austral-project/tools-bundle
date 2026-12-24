@@ -210,6 +210,30 @@ $data = json_decode($json, true);
 
 > **Warning:** values encrypted with `encrypte()` cannot be read by the new code. If your application stored such values (in the database, in links sent by email…), decrypt them with tools-bundle 3.1 and encrypt them again before upgrading, or let them expire.
 
+### `AustralTools::arrayByFlatten()` and `AccessDeniedAndRedirectException` removed
+
+No Austral bundle uses them.
+
+- `AustralTools::arrayByFlatten()` added an `element` level to each value. To build a nested array from flat keys, use `Adbar\Dot`, installed with tools-bundle:
+
+  Before:
+
+  ```php
+  $nested = AustralTools::arrayByFlatten(['a.b' => 1]); // ['a' => ['b' => ['element' => 1]]]
+  ```
+
+  After:
+
+  ```php
+  $nested = new \Adbar\Dot(['a.b' => 1], true)->all(); // ['a' => ['b' => 1]]
+  ```
+
+- `Austral\ToolsBundle\Exception\AccessDeniedAndRedirectException` was never caught by Austral: it did not redirect. Return a `RedirectResponse`, or throw the `AccessDeniedException` of Symfony. If your application uses the class, copy it into your code.
+
+### `AustralTools::unHumanizeSize()`: strict format
+
+It returns an `int`. A text that is not exactly a size returns `0`: in 3.x, `5To` returned `5`. A number without unit is now in bytes: `'100'` returned `0`, it returns `100`.
+
 ### `AustralTools::getValueByKey()` removed
 
 It was deprecated and only called `valueByKey()`, which takes the same arguments.

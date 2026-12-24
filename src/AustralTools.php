@@ -580,35 +580,35 @@ class AustralTools
   }
 
   /**
+   * unHumanizeSize
+   *
+   * Convert a human-readable size to bytes, the reverse of humanizeSize()
+   * Example: "1,5 Go" -> 1610612736, "512k" -> 524288, "100" -> 100, unknown format -> 0
+   *
    * @param string|null $sizeHumanize
    *
-   * @return float|int
+   * @return int
    */
-  public static function unHumanizeSize(?string $sizeHumanize = null): float|int
+  public static function unHumanizeSize(?string $sizeHumanize = null): int
   {
     $result = 0;
-    if ($sizeHumanize)
+    if ($sizeHumanize && preg_match('/^\s*(\d+(?:[.,]\d+)?)\s*(?:([kmg])i?)?[ob]?\s*$/i', $sizeHumanize, $matches))
     {
-      preg_match("/(\d{1,})([a-z]{1,2})/", strtolower($sizeHumanize), $matches);
-      if (3 == count($matches))
+      $size = (float) str_replace(',', '.', $matches[1]);
+      $unit = strtolower($matches[2] ?? '');
+      if ('g' === $unit)
       {
-        if (str_starts_with($matches[2], 'g'))
-        {
-          $result = $matches[1] * (1024 ** 3);
-        }
-        elseif (str_starts_with($matches[2], 'm'))
-        {
-          $result = $matches[1] * (1024 ** 2);
-        }
-        elseif (str_starts_with($matches[2], 'k'))
-        {
-          $result = $matches[1] * 1024;
-        }
-        else
-        {
-          $result = $matches[1] * 1;
-        }
+        $size *= 1024 ** 3;
       }
+      elseif ('m' === $unit)
+      {
+        $size *= 1024 ** 2;
+      }
+      elseif ('k' === $unit)
+      {
+        $size *= 1024;
+      }
+      $result = (int) round($size);
     }
 
     return $result;
@@ -756,6 +756,11 @@ class AustralTools
   }
 
   /**
+   * replaceKeyByValue
+   *
+   * Replace the %key% placeholders by their value: null, "", false and [] are not a value, 0 and "0" are
+   * Example: "Total: %count%" with ["count" => 0] -> "Total: 0"
+   *
    * @param string|null              $initialVal
    * @param array<string|int, mixed> $valuesToReplace
    * @param bool                     $removeEmpty     true: keeps the keys without a value in the text; false: replaces them with ""
@@ -775,7 +780,8 @@ class AustralTools
       foreach ($values as $key => $value)
       {
         $keyObject = str_replace(['%'], '', $value);
-        if ($variableReplace = AustralTools::valueByKey($valuesToReplace, $keyObject, null))
+        $variableReplace = AustralTools::valueByKey($valuesToReplace, $keyObject, null);
+        if (!in_array($variableReplace, [null, '', false, []], true))
         {
           $replaceValues[$value] = $variableReplace;
         }
@@ -798,21 +804,26 @@ class AustralTools
   }
 
   /**
+   * flattenArray
+   *
+   * Flatten the nested keys, a list is kept as it is
+   * Example: ["a" => ["b" => 1, "c" => ["x", "y"]]] -> ["a.b" => 1, "a.c" => ["x", "y"]]
+   *
    * @param string                   $delimiter
    * @param array<string|int, mixed> $items
    * @param string                   $prepend
    *
-   * @return array<string, string>
+   * @return array<string, mixed>
    */
   public static function flattenArray(string $delimiter = '.', array $items = [], string $prepend = ''): array
   {
     $flatten = [];
     foreach ($items as $key => $value)
     {
-      $key = str_replace("\x00*\x00", '', $key);
+      $key = str_replace("\x00*\x00", '', (string) $key);
       if (is_numeric($key))
       {
-        $flatten[trim($prepend, '.')][$key] = $value;
+        $flatten[u($prepend)->trimSuffix($delimiter)->toString()][$key] = $value;
       }
       elseif (is_object($value))
       {
@@ -838,52 +849,6 @@ class AustralTools
     }
 
     return $flatten;
-  }
-
-  /**
-   * @param array<string|int, mixed> $items
-   * @param string                   $delimiter
-   *
-   * @return array<string, mixed>
-   */
-  public static function arrayByFlatten(array $items, string $delimiter = '.'): array
-  {
-    if ('' === $delimiter)
-    {
-      throw new \InvalidArgumentException('Delimiter must be a non-empty string.');
-    }
-
-    $new = [];
-
-    foreach ($items as $key => $value)
-    {
-      /** @var mixed $value */
-      $key = (string) $key;
-      $composedKey = "{$key}{$delimiter}element";
-
-      $segments = explode($delimiter, $composedKey);
-      $last = &$new[$segments[0]];
-
-      if (null !== $last && !is_array($last))
-      {
-        throw new \LogicException(sprintf("The '%s' key has already been defined as being '%s'", $segments[0], gettype($last)));
-      }
-
-      foreach ($segments as $k => $segment)
-      {
-        if (0 !== $k)
-        {
-          /** @var array<string, mixed> $last */
-          $last = &$last[$segment];
-        }
-      }
-
-      $last = is_array($value)
-        ? self::arrayByFlatten($value, $delimiter)
-        : $value;
-    }
-
-    return $new;
   }
 
   /**

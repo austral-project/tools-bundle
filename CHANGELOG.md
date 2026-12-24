@@ -24,12 +24,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **BREAKING** Services are defined explicitly (no autowiring, no autoconfiguration). Service ids named after a class (`Austral\ToolsBundle\…`) are private: use the public `austral.tools.debug` and `austral.tools.status-checker` aliases to get a service from the container. Autowiring a class of the bundle in an application still works.
 - **BREAKING** The Austral base command (`Austral\ToolsBundle\Command\Base\Command`) no longer uses the service container: a command receives its dependencies through its constructor, and the event dispatcher through `setEventDispatcher()`.
 - **BREAKING** `ServicesStatusChecker` keeps the heartbeats of the commands in a cache pool instead of the file `var/services.status` written by `ps aux | grep` (the worker was not seen when it ran in another container than the application). Its constructor receives the cache pool, the ttl, an optional clock (`Psr\Clock\ClockInterface`) and an optional logger, instead of the project folder and the list of services. `getServiceIsRunByCommand()` keeps its signature: true when the last heartbeat of the command is younger than the ttl, false otherwise or on an error of the cache pool (it no longer throws).
+- **BREAKING** `AustralTools::unHumanizeSize()` returns an `int` (it was `float|int`), and `0` for a text that is not exactly a size (`5To`, `500octets`).
 - Dependencies: `psr/cache`, `psr/clock` and `psr/log` are required (used directly by `ServicesStatusChecker`); `symfony/messenger` is suggested.
 - Structure recommended by Symfony: `config/` at the root of the package (`AustralToolsBundle::getPath()`).
 
 ### Fixed
 
 - `ConsoleEvent`: namespace fixed (`Austral\ToolsBundle\…`), the class could not be autoloaded.
+- The Twig test `instanceof` accepts any value: it threw a `TypeError` for every object that is not an `\IteratorAggregate`. An unknown class returns `false` instead of throwing a `\ReflectionException`.
+- `AustralTools::unHumanizeSize()` reads the decimals and a space before the unit (`1.5 Go`, `1,5Go`, `10 Mo`), as written by `humanizeSize()`: `1.5Go` returned 5 GB, and `10 Mo` returned 0. A number without unit is in bytes.
+- `AustralTools::flattenArray()` no longer throws a `TypeError` on an array that contains a list. The key of a list no longer ends with the delimiter when it is not `.` (`a_c` instead of `a_c_`).
+- `AustralTools::replaceKeyByValue()` replaces a key whose value is `0`.
 
 ### Removed
 
@@ -37,6 +42,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **BREAKING** `Command::$initEntityMapping`: no longer read (the entity mapping builds itself on first access, see entity-bundle).
 - **BREAKING** `AustralTools::getValueByKey()`: use `valueByKey()`, which takes the same arguments.
 - **BREAKING** `AustralTools::encrypte()` and `decrypte()`: they did not encrypt securely (a repeating XOR key, a fixed "random" key written into the result, no integrity check) and `encrypte()` reseeded the random generator of the whole process with `srand(0)`. No Austral bundle uses them. Use `sodium_crypto_secretbox()` instead (see UPGRADE-4.0).
+- **BREAKING** `AustralTools::arrayByFlatten()`: it added an `element` level to the result, and no Austral bundle uses it.
+- **BREAKING** `Exception\AccessDeniedAndRedirectException`: never thrown nor caught by Austral.
 - `ConsoleEventSubscriber`: its listeners were empty and it was never registered as a service.
 - **BREAKING** The command `austral:tools:status-checker` (`Command\StatusChecker`, `austral.tools.status-checker.command`): the worker records its own heartbeat. Remove it from your supervisor or Docker Compose configuration.
 - **BREAKING** `ServicesStatusChecker::write()`, `read()` and `getSleep()`, and the status file `var/services.status`.

@@ -236,18 +236,19 @@ class ToolsTwig extends AbstractExtension
   }
 
   /**
-   * @param \IteratorAggregate  $var
-   * @param object|class-string $instance
+   * isInstanceOf
+   *
+   * Any value is accepted: a value that is not an object, or an unknown class, returns false
+   * Example: {{ entity is instanceof('App\\Entity\\Page') }}
+   *
+   * @param mixed         $var
+   * @param object|string $instance object or class name
    *
    * @return bool
-   *
-   * @throws \ReflectionException
    */
-  public function isInstanceOf(\IteratorAggregate $var, object|string $instance): bool
+  public function isInstanceOf(mixed $var, object|string $instance): bool
   {
-    $reflexionClass = new \ReflectionClass($instance);
-
-    return $reflexionClass->isInstance($var);
+    return $var instanceof $instance;
   }
 
   /**
